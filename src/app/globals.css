@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+:root {
+  --sg-bg: #080c0b;
+  --sg-panel: #0e1513;
+  --sg-elev: #131e1b;
+  --sg-border: #1d2d28;
+  --sg-teal: #14b8a6;
+}
+
+html,
+body {
+  background-color: var(--sg-bg);
+  color: #e8f1ee;
+  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-card {
+  background-color: var(--sg-panel);
+  border: 1px solid var(--sg-border);
+  border-radius: 7px;
+}
+
+.wallet-adapter-button {
+  background-color: #131e1b !important;
+  border: 1px solid #243b34 !important;
+  border-radius: 6px !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  font-size: 12px !important;
+  font-family: var(--font-mono), monospace !important;
+  color: #e8f1ee !important;
+  line-height: 1 !important;
+}
+.wallet-adapter-button:hover {
+  border-color: #14b8a6 !important;
+  background-color: #182824 !important;
+}

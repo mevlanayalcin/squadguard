@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { PublicKey } from "@solana/web3.js";
+import { ReceiptLedger } from "../src/lib/coingecko/client";
+import { verifyGroundedClaims } from "../src/lib/agent/verifier";
+import { DEFAULT_TREASURY_POLICY, evaluateTreasuryPolicy } from "../src/lib/agent/policy";
+import { deriveSquadsV4VaultPda, computeEvidenceRootHash } from "../src/lib/solana/squads";
+import type { VaultHolding } from "../src/lib/coingecko/queries";
+
+describe("Cryptographic Claim-Verification Engine (Zero-Hallucination Guard)", () => {
+  it("verifies exact and derived receipt figures at 100% grounded score", () => {
+    const ledger = new ReceiptLedger();
+    const r1 = ledger.record({
+      prefix: "CG",
+      provider: "coingecko",
+      toolName: "get_solana_vault_balances",
+      endpoint: "/onchain/wallets/test/balances",
+      params: "networks=solana",
+      status: 200,
+      latencyMs: 42,
+      cacheHit: false,
+      timestamp: "2026-12-01T18:00:00Z",
+      payloadSha256: "abcdef1234567890",
+      docsUrl: "https://docs.coingecko.com/reference/wallet-token-balances",
+    });
+    ledger.addFact(r1, "$.total_value_usd", "Total NAV", 3_985_836, "usd");
+    ledger.addFact(r1, "$.balances[0].value_usd", "USDC Value", 1_225_801, "usd");
+
+    const derived = [
+      { receiptId: r1, pointer: "$.derived.weight[USDC]", label: "USDC Weight", value: 30.75, unit: "pct" as const },
+    ];
+
+    const memo = "Vault NAV is $3,985,836 [CG-R1] with USDC holding $1,225,801 (30.8%).";
+    const rep = verifyGroundedClaims(memo, ledger.facts, derived);
+
+    expect(rep.totalNumericClaims).toBe(3);
+    expect(rep.ungroundedCount).toBe(0);
+    expect(rep.groundedScorePct).toBe(100);
+    expect(rep.passedStrictZeroHallucination).toBe(true);
+  });
+
+  it("adversarially catches invented / hallucinated LLM numbers immediately", () => {
+    const ledger = new ReceiptLedger();
+    const r1 = ledger.record({
+      prefix: "CG",
+      provider: "coingecko",
+      toolName: "get_solana_vault_balances",
+      endpoint: "/onchain/wallets/test/balances",
+      params: "networks=solana",
+      status: 200,
+      latencyMs: 12,
+      cacheHit: true,
+      timestamp: "2026-12-01T18:00:00Z",
+      payloadSha256: "1122334455667788",
+      docsUrl: "https://docs.coingecko.com",
+    });
+    ledger.addFact(r1, "$.total_value_usd", "Total NAV", 1_000_000, "usd");
+
+    // Inject two completely fabricated LLM figures: $777,420 and 63.4%
+    const hallucinatedMemo = "Vault holds $1,000,000 [CG-R1], with invented exposure of $777,420 (63.4%).";
+    const rep = verifyGroundedClaims(hallucinatedMemo, ledger.facts, []);
+
+    expect(rep.totalNumericClaims).toBe(3);
+    expect(rep.verifiedExactCount).toBe(1);
+    expect(rep.ungroundedCount).toBe(2);
+    expect(rep.passedStrictZeroHallucination).toBe(false);
+    expect(rep.groundedScorePct).toBeCloseTo(33.33, 1);
+  });
+});
+
+describe("Autonomous 6-Policy Treasury Engine", () => {
+  const baseHolding = (overrides: Partial<VaultHolding>): VaultHolding => ({
+    mint: "So11111111111111111111111111111111111111112",
+    symbol: "SOL",
+    name: "Wrapped SOL",
+    decimals: 9,
+    coinId: "solana",
+    balanceUi: 1000,
+    priceUsd: 100,
+    valueUsd: 100_000,
+    change24hPct: 2.5,
+    weightPct: 50,
+    isStablecoin: false,
+    isRwaXstock: false,
+    topPoolAddress: "pool1",
+    topPoolReserveUsd: 10_000_000,
+    gtScore: 90,
+    mintAuthority: "no",
+    freezeAuthority: "no",
+    top10ExLpPct: 12,
+    rwaCompositePriceUsd: null,
+    rwaBasisBps: null,
+    ...overrides,
+  });
+
+  it("triggers CONCENTRATION_DRIFT and computes exact rebalance excess & TWAP tranches", () => {
+    const res = evaluateTreasuryPolicy({
+      totalValueUsd: 200_000,
+      holdings: [
+        baseHolding({ symbol: "SOL", valueUsd: 120_000, weightPct: 60 }), // 60% > 35% cap -> $50,000 excess!
+        baseHolding({ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", isStablecoin: true, priceUsd: 1.0, valueUsd: 80_000, weightPct: 40 }),
+      ],
+      catalysts: [],
+      policy: DEFAULT_TREASURY_POLICY,
+      balancesReceiptId: "CG-R1",
+      liquidityReceiptId: "CG-R2",
+    });
+
+    expect(res.overallStatus).toBe("ACTION_REQUIRED");
+    expect(res.rebalanceCandidates.length).toBe(1);
+    expect(res.rebalanceCandidates[0].excessUsd).toBeCloseTo(50_000, 2);
+    expect(res.alerts.some((a) => a.rule === "CONCENTRATION_DRIFT" && a.severity === "CRITICAL")).toBe(true);
+  });
+
+  it("triggers STABLECOIN_DEPEG, EXIT_LIQUIDITY_TRAP, and SPL_SECURITY_RISK while exempting xStock issuer authority", () => {
+    const res = evaluateTreasuryPolicy({
+      totalValueUsd: 500_000,
+      holdings: [
+        baseHolding({ mint: "usdc", symbol: "USDC", isStablecoin: true, priceUsd: 0.992, valueUsd: 200_000, weightPct: 40 }), // 80 bps depeg > 30 bps
+        baseHolding({ mint: "meme", symbol: "RISKY", valueUsd: 100_000, weightPct: 20, topPoolReserveUsd: 150_000, mintAuthority: "yes", top10ExLpPct: 72 }),
+        baseHolding({ mint: "xstock", symbol: "NVDAx", isRwaXstock: true, valueUsd: 100_000, weightPct: 20, mintAuthority: "yes", freezeAuthority: "yes", rwaCompositePriceUsd: 150, rwaBasisBps: 145 }),
+      ],
+      catalysts: [],
+      policy: DEFAULT_TREASURY_POLICY,
+      balancesReceiptId: "CG-R1",
+      liquidityReceiptId: "CG-R2",
+    });
+
+    expect(res.alerts.some((a) => a.rule === "STABLECOIN_DEPEG")).toBe(true);
+    expect(res.alerts.some((a) => a.rule === "EXIT_LIQUIDITY_TRAP" && a.symbol === "RISKY")).toBe(true);
+    expect(res.alerts.some((a) => a.rule === "SPL_SECURITY_RISK" && a.symbol === "RISKY")).toBe(true);
+    // NVDAx must NOT be flagged for SPL mint/freeze authority, ONLY for RWA basis drift!
+    expect(res.alerts.some((a) => a.rule === "SPL_SECURITY_RISK" && a.symbol === "NVDAx")).toBe(false);
+    expect(res.alerts.some((a) => a.rule === "RWA_BASIS_DRIFT" && a.symbol === "NVDAx")).toBe(true);
+  });
+});
+
+describe("Squads v4 PDA Derivation & Evidence Root Hashing", () => {
+  it("derives valid deterministic off-curve Squads v4 Vault PDA and SHA-256 evidence root", () => {
+    const pda1 = deriveSquadsV4VaultPda("4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS", 0);
+    const pda2 = deriveSquadsV4VaultPda("4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS", 0);
+    const pdaIdx1 = deriveSquadsV4VaultPda("4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS", 1);
+    expect(pda1).toBe(pda2);
+    expect(pda1).not.toBe(pdaIdx1);
+    expect(PublicKey.isOnCurve(new PublicKey(pda1).toBytes())).toBe(false);
+
+    const root = computeEvidenceRootHash(["abc123", "def456"]);
+    expect(root).toMatch(/^[a-f0-9]{24}$/);
+  });
+});
