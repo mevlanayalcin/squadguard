@@ -1,6 +1,7 @@
 # SquadGuard — Autonomous Solana Multisig Treasury Guardian & Cryptographically Grounded AI Agent
 
 **Live Production Mission Control:** https://squadguard.213-182-213-210.sslip.io  
+**Demo Video (1m 58s):** https://www.loom.com/share/0c66becfac734f288104453b1fa13ed1  
 **Track:** Long Tail Hackathon — AI Agents (Solana × CoinGecko API)  
 **Data Attribution:** Data by [CoinGecko API](https://www.coingecko.com/en/api)
 
