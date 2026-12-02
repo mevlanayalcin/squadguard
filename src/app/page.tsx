@@ -72,6 +72,12 @@ export default function SquadGuardMissionControl() {
   const [question, setQuestion] = useState("");
   const [qaLoading, setQaLoading] = useState(false);
   const [qaResult, setQaResult] = useState<GroundedQaResponse | null>(null);
+  const [hallucinationTest, setHallucinationTest] = useState<{
+    roguePromptText: string;
+    circuitBreakerTriggered: boolean;
+    actionTaken: string;
+    verification: { totalNumericClaims: number; ungroundedCount: number; groundedScorePct: number; claims: Array<{ rawToken: string; status: string }> };
+  } | null>(null);
 
   // Live WS Pool Shock Sentinel
   const [wsConnected, setWsConnected] = useState(false);
@@ -117,6 +123,7 @@ export default function SquadGuardMissionControl() {
       setError(null);
       setTxNotice(null);
       setQaResult(null);
+      setHallucinationTest(null);
       try {
         const res = await fetch("/api/agent/run", {
           method: "POST",
@@ -191,6 +198,21 @@ export default function SquadGuardMissionControl() {
     } finally {
       setQaLoading(false);
     }
+  };
+
+  const runHallucinationStressTest = async () => {
+    if (!report) return;
+    const res = await fetch("/api/agent/hallucination-test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        totalValueUsd: report.totalValueUsd,
+        topSymbol: report.holdings[0]?.symbol || "SOL",
+        topValueUsd: report.holdings[0]?.valueUsd || report.totalValueUsd,
+        receiptId: report.receipts[0]?.receiptId || "CG-R1",
+      }),
+    });
+    if (res.ok) setHallucinationTest(await res.json());
   };
 
   const signAttestation = async () => {
@@ -466,6 +488,36 @@ export default function SquadGuardMissionControl() {
                         {report.verification.ungroundedCount} INVENTED
                       </span>
                     </div>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-400">
+                        Click any number below to inspect its SHA-256 JSON pointer, or test the circuit-breaker:
+                      </span>
+                      <button
+                        onClick={runHallucinationStressTest}
+                        className="px-2 py-0.5 rounded border border-rose-500/50 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 font-mono-num text-[10px] shrink-0"
+                      >
+                        Test Hallucination Blocker
+                      </button>
+                    </div>
+                    {hallucinationTest && (
+                      <div className="mt-2 p-2.5 rounded bg-rose-950/40 border border-rose-500/50 text-[11px] space-y-1">
+                        <div className="flex items-center justify-between font-mono-num text-rose-300 font-bold">
+                          <span>CIRCUIT-BREAKER TRIGGERED: {hallucinationTest.actionTaken}</span>
+                          <span>{hallucinationTest.verification.ungroundedCount} INVENTED CAUGHT</span>
+                        </div>
+                        <p className="text-slate-300">{hallucinationTest.roguePromptText}</p>
+                        <div className="flex flex-wrap gap-1 font-mono-num text-[10px]">
+                          {hallucinationTest.verification.claims.map((c, i) => (
+                            <span
+                              key={i}
+                              className={`px-1.5 py-0.5 rounded ${c.status === "UNGROUNDED_HALLUCINATION" ? "bg-rose-500/30 text-rose-200 border border-rose-400" : "bg-emerald-500/20 text-emerald-300"}`}
+                            >
+                              {c.rawToken}: {c.status === "UNGROUNDED_HALLUCINATION" ? "BLOCKED" : "VERIFIED"}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-1.5 font-mono-num text-[10px]">
                       {report.verification.claims.slice(0, 10).map((c, idx) => (
                         <button

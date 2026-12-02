@@ -4,5 +4,9 @@ import { loadRunHistory } from "@/lib/agent/engine";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return NextResponse.json({ runs: loadRunHistory(30) });
+  const runs = loadRunHistory(100);
+  return NextResponse.json({
+    count: runs.length,
+    runs,
+  });
 }

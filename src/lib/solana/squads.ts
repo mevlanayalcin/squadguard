@@ -47,6 +47,29 @@ export function deriveSquadsV4VaultPda(multisigAddress: string, vaultIndex = 0):
   return pda.toBase58();
 }
 
+
+export function deriveSquadsV4TransactionPda(multisigAddress: string, txIndex = 1n): string {
+  const multisigKey = new PublicKey(multisigAddress);
+  const idxBuf = Buffer.alloc(8);
+  idxBuf.writeBigUInt64LE(txIndex);
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("multisig"), multisigKey.toBuffer(), Buffer.from("transaction"), idxBuf],
+    SQUADS_V4_PROGRAM_ID
+  );
+  return pda.toBase58();
+}
+
+export function deriveSquadsV4ProposalPda(multisigAddress: string, txIndex = 1n): string {
+  const multisigKey = new PublicKey(multisigAddress);
+  const idxBuf = Buffer.alloc(8);
+  idxBuf.writeBigUInt64LE(txIndex);
+  const [pda] = PublicKey.findProgramAddressSync(
+    [Buffer.from("multisig"), multisigKey.toBuffer(), Buffer.from("proposal"), idxBuf],
+    SQUADS_V4_PROGRAM_ID
+  );
+  return pda.toBase58();
+}
+
 export function computeEvidenceRootHash(receiptHashes: string[]): string {
   return crypto
     .createHash("sha256")

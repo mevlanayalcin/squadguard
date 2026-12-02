@@ -61,7 +61,7 @@ export interface AutonomousRunReport {
 
 const RUNS_FILE = path.join(process.cwd(), "data", "agent-runs.json");
 
-export function loadRunHistory(limit = 20): Array<{
+export function loadRunHistory(limit = 100): Array<{
   runId: string;
   trigger: string;
   timestamp: string;
@@ -85,7 +85,7 @@ export function loadRunHistory(limit = 20): Array<{
 function appendRunSummary(report: AutonomousRunReport) {
   try {
     fs.mkdirSync(path.dirname(RUNS_FILE), { recursive: true });
-    const existing = loadRunHistory(50);
+    const existing = loadRunHistory(500);
     existing.unshift({
       runId: report.runId,
       trigger: report.trigger,
@@ -98,7 +98,7 @@ function appendRunSummary(report: AutonomousRunReport) {
       groundedScorePct: report.verification.groundedScorePct,
       proposalAction: report.proposal.actionType,
     });
-    fs.writeFileSync(RUNS_FILE, JSON.stringify(existing.slice(0, 50), null, 2));
+    fs.writeFileSync(RUNS_FILE, JSON.stringify(existing.slice(0, 500), null, 2));
   } catch {
     // Non-fatal in read-only runtimes
   }

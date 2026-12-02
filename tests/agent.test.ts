@@ -147,3 +147,17 @@ describe("Squads v4 PDA Derivation & Evidence Root Hashing", () => {
     expect(root).toMatch(/^[a-f0-9]{24}$/);
   });
 });
+
+describe("Squads v4 Transaction & Proposal PDA Suite", () => {
+  it("derives distinct off-curve Transaction and Proposal PDAs per tx index", async () => {
+    const { deriveSquadsV4TransactionPda, deriveSquadsV4ProposalPda } = await import("../src/lib/solana/squads");
+    const ms = "2AQdpHJ2JpcEgPiATUXjQxA8QmafFegfQwSLWSprPicm";
+    const tx1 = deriveSquadsV4TransactionPda(ms, 1n);
+    const tx2 = deriveSquadsV4TransactionPda(ms, 2n);
+    const prop1 = deriveSquadsV4ProposalPda(ms, 1n);
+    expect(tx1).not.toBe(tx2);
+    expect(tx1).not.toBe(prop1);
+    expect(PublicKey.isOnCurve(new PublicKey(tx1).toBytes())).toBe(false);
+    expect(PublicKey.isOnCurve(new PublicKey(prop1).toBytes())).toBe(false);
+  });
+});
