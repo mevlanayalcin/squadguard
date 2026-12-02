@@ -91,3 +91,12 @@ pnpm mcp
 ## Attribution & Disclaimer
 
 Market data, onchain balances, pool liquidity, security metrics, news, AI insights, and WebSocket telemetry are **Data by CoinGecko API** ([coingecko.com/en/api](https://www.coingecko.com/en/api)). SquadGuard drafts governance risk proposals and quantitative telemetry for review by human multisig signers and is not financial advice.
+
+## 3-Agent Adversarial Risk Committee & Remote HTTP MCP (v2 Upgrade)
+
+- **3-Agent Adversarial Risk Committee (`src/lib/agent/committee.ts`):** Every autonomous treasury audit runs a 3-seat deliberation (`Treasury Allocation Analyst` → `Adversarial Red-Team Critic` → `Deterministic Zero-Hallucination Verifier`) where every numeric claim across all seats is sign- and unit-verified against SHA-256 CoinGecko receipts before approving Squads v4 Vault, Transaction, and Proposal PDAs.
+- **Live Remote HTTP JSON-RPC 2.0 MCP Server (`/api/mcp`):** Exposes `audit_solana_treasury`, `verify_claim_grounding`, and `derive_squads_v4_pda` directly over Streamable HTTP JSON-RPC 2.0 for external AI agents alongside the standalone stdio MCP server and 24/7 30-minute headless systemd daemon.
+- **8/8 Vitest unit tests** passing (`0` secrets, `0` E2E errors).
+
+![3-Agent Risk Committee & Hallucination Blocker](docs/screenshots/05-committee-and-hallucination.png)
+![Live HTTP MCP Server Endpoint](docs/screenshots/06-live-http-mcp.png)

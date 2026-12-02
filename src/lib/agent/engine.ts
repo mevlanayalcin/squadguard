@@ -27,6 +27,7 @@ import {
   type TreasuryPolicy,
 } from "./policy";
 import { verifyGroundedClaims, type GroundingVerificationReport } from "./verifier";
+import { runAdversarialRiskCommittee, type RiskCommitteeDecision } from "./committee";
 
 export interface AgentStepTrace {
   step: number;
@@ -54,6 +55,7 @@ export interface AutonomousRunReport {
   proposal: SquadsProposalDraft;
   briefMarkdown: string;
   verification: GroundingVerificationReport;
+  committee?: RiskCommitteeDecision;
   steps: AgentStepTrace[];
   receipts: ToolCallReceipt[];
   watchedPoolAddresses: string[];
@@ -364,6 +366,25 @@ export async function runAutonomousTreasuryAudit(params: {
   // STEP 6: CRYPTOGRAPHIC CLAIM VERIFICATION (ZERO-HALLUCINATION CHECK)
   t = Date.now();
   const verification = verifyGroundedClaims(briefMarkdown, ledger.facts, evalRes.derivedFacts);
+  const proposalSlippageCap = Math.min(100, policy.maxJupiterDeviationBps);
+  evalRes.derivedFacts.push({
+    receiptId: balRes.receiptId,
+    pointer: "$.proposal.maxSlippageBps",
+    label: "Proposal Max Slippage Cap",
+    value: proposalSlippageCap,
+    unit: "bps",
+  });
+  const committee = runAdversarialRiskCommittee({
+    overallStatus: evalRes.overallStatus,
+    totalValueUsd: balRes.totalValueUsd,
+    holdings,
+    alerts: evalRes.alerts,
+    proposal,
+    facts: ledger.facts,
+    derivedFacts: evalRes.derivedFacts,
+    primaryReceiptId: balRes.receiptId,
+    depthReceiptId: depthRes.receiptId,
+  });
   steps.push({
     step: 6,
     phase: "VERIFY",
@@ -395,6 +416,7 @@ export async function runAutonomousTreasuryAudit(params: {
     proposal,
     briefMarkdown,
     verification,
+    committee,
     steps,
     receipts: ledger.receipts,
     watchedPoolAddresses,

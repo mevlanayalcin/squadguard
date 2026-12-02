@@ -161,3 +161,76 @@ describe("Squads v4 Transaction & Proposal PDA Suite", () => {
     expect(PublicKey.isOnCurve(new PublicKey(prop1).toBytes())).toBe(false);
   });
 });
+
+import { runAdversarialRiskCommittee } from "../src/lib/agent/committee";
+
+describe("3-Agent Adversarial Risk Committee", () => {
+  it("produces 3 receipt-grounded agent seats and ratifies a compliant hold", () => {
+    const decision = runAdversarialRiskCommittee({
+      totalValueUsd: 500_000,
+      holdings: [
+        {
+          mint: "So11111111111111111111111111111111111111112",
+          symbol: "SOL",
+          name: "Solana",
+          decimals: 9,
+          coinId: "solana",
+          balanceUi: 5000,
+          priceUsd: 70,
+          valueUsd: 350_000,
+          change24hPct: -1.2,
+          weightPct: 70,
+          isStablecoin: false,
+          isRwaXstock: false,
+          topPoolAddress: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+          topPoolReserveUsd: 12_000_000,
+          gtScore: 95,
+          mintAuthority: "no",
+          freezeAuthority: "no",
+          top10ExLpPct: 12,
+          rwaCompositePriceUsd: null,
+          rwaBasisBps: null,
+        },
+      ],
+      alerts: [],
+      proposal: {
+        proposalId: "SG-TEST1",
+        squadsProgramId: "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+        multisigOrVaultAddress: "2AQdpHJ2JpcEgPiATUXjQxA8QmafFegfQwSLWSprPicm",
+        derivedSquadsVaultPda: "VaultPda111",
+        createdAt: new Date().toISOString(),
+        actionType: "HOLD_COMPLIANT",
+        title: "Hold",
+        rationale: "Hold",
+        evidenceRootSha256: "abc",
+        tranches: [],
+        squadsCliHint: "# hold",
+      },
+      facts: [
+        { receiptId: "CG-R1", pointer: "$.total_value_usd", label: "NAV", value: 500_000, unit: "usd" },
+        { receiptId: "CG-R1", pointer: "$.balances[0].value_usd", label: "SOL USD", value: 350_000, unit: "usd" },
+        { receiptId: "CG-R1", pointer: "$.balances[0].weight_pct", label: "SOL Weight", value: 70, unit: "pct" },
+      ],
+      derivedFacts: [],
+      primaryReceiptId: "CG-R1",
+      depthReceiptId: "CG-R2",
+    });
+    expect(decision.turns).toHaveLength(3);
+    expect(decision.unanimousGrounded).toBe(true);
+    expect(decision.totalInventedClaims).toBe(0);
+    expect(decision.consensus).toBe("HOLD_COMPLIANT");
+  });
+});
+
+describe("Zero-Hallucination Verifier sign and unit enforcement", () => {
+  it("rejects inverted signs (-$100,000) and mismatched units (100000%) against $100,000 USD fact", () => {
+    const rep = verifyGroundedClaims(
+      "Treasury NAV is -$100,000 and 100000% while true value is $100,000 [CG-R1].",
+      [{ receiptId: "CG-R1", pointer: "$.total_value_usd", label: "Treasury NAV", value: 100_000, unit: "usd" }],
+      []
+    );
+    expect(rep.verifiedExactCount).toBe(1);
+    expect(rep.ungroundedCount).toBe(2);
+    expect(rep.passedStrictZeroHallucination).toBe(false);
+  });
+});

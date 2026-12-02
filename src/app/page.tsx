@@ -72,6 +72,8 @@ export default function SquadGuardMissionControl() {
   const [question, setQuestion] = useState("");
   const [qaLoading, setQaLoading] = useState(false);
   const [qaResult, setQaResult] = useState<GroundedQaResponse | null>(null);
+  const [mcpProbe, setMcpProbe] = useState<string | null>(null);
+  const [mcpLoading, setMcpLoading] = useState(false);
   const [hallucinationTest, setHallucinationTest] = useState<{
     roguePromptText: string;
     circuitBreakerTriggered: boolean;
@@ -197,6 +199,37 @@ export default function SquadGuardMissionControl() {
       if (res.ok) setQaResult(j);
     } finally {
       setQaLoading(false);
+    }
+  };
+
+  const runLiveMcpProbe = async () => {
+    setMcpLoading(true);
+    try {
+      const [listRes, pdaRes] = await Promise.all([
+        fetch("/api/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        fetch("/api/mcp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            method: "tools/call",
+            params: {
+              name: "derive_squads_v4_pda",
+              arguments: { multisigAddress: vaultInput, vaultIndex: 0, transactionIndex: 1 },
+            },
+          }),
+        }),
+      ]);
+      const listJson = await listRes.json();
+      const pdaJson = await pdaRes.json();
+      setMcpProbe(JSON.stringify({ toolsList: listJson.result?.tools?.map((t: { name: string }) => t.name), squadsV4PdaCall: pdaJson.result?.structuredContent }, null, 2));
+    } finally {
+      setMcpLoading(false);
     }
   };
 
@@ -474,6 +507,52 @@ export default function SquadGuardMissionControl() {
 
               {report && (
                 <>
+                                    {/* 3-Agent Adversarial Risk Committee */}
+                  {report.committee && (
+                    <div className="sg-card p-4 border border-teal-500/25 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-mono-num uppercase tracking-wider text-teal-400">
+                            Multi-Agent Adversarial Deliberation · CoinGecko Receipt-Bound
+                          </div>
+                          <h3 className="text-sm font-semibold text-slate-100">
+                            3-Agent Risk Committee Transcript
+                          </h3>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-mono-num font-semibold ${
+                            report.committee.unanimousGrounded
+                              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                              : "bg-red-500/20 text-red-300 border border-red-500/30"
+                          }`}
+                        >
+                          CONSENSUS: {report.committee.consensus} · {report.committee.totalVerifiedClaims} VERIFIED / {report.committee.totalInventedClaims} INVENTED
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        {report.committee.turns.map((turn) => (
+                          <div
+                            key={turn.seat}
+                            className="rounded-lg bg-[#080d0c] border border-[#1d2d28] p-3 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-mono-num">
+                              <span className="font-semibold text-teal-300">{turn.roleTitle}</span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                                {turn.stance}
+                              </span>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-slate-300">
+                              {turn.statement}
+                            </p>
+                            <div className="text-[10px] font-mono-num text-emerald-400">
+                              {turn.grounding.totalNumericClaims === 0 ? "Policy attestation (0 invented)" : `${turn.grounding.groundedScorePct.toFixed(0)}% grounded (${turn.grounding.ungroundedCount} invented)`}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Zero-Hallucination Grounding Scoreboard */}
                   <div className="sg-card p-3.5 border-teal-500/40">
                     <div className="flex items-center justify-between gap-2">
@@ -880,7 +959,7 @@ export default function SquadGuardMissionControl() {
                               <td className="py-1.5 text-right text-slate-200">{fmtUsd(h.valueUsd, true)}</td>
                               <td
                                 className={`py-1.5 text-right ${
-                                  !h.isStablecoin && h.weightPct > maxSingleAssetPct
+                                  !h.isStablecoin && h.weightPct > (report.policy?.maxSingleAssetPct ?? maxSingleAssetPct)
                                     ? "text-rose-400 font-bold"
                                     : "text-slate-400"
                                 }`}
@@ -1028,8 +1107,29 @@ pnpm mcp
     }
   }
 }`}</pre>
+              <div className="rounded-lg bg-[#080d0c] border border-teal-500/30 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-mono-num text-teal-300 font-semibold">
+                    Live Remote Streamable HTTP MCP Endpoint: POST /api/mcp (JSON-RPC 2.0)
+                  </div>
+                  <button
+                    onClick={runLiveMcpProbe}
+                    disabled={mcpLoading}
+                    className="px-3 py-1 rounded bg-teal-600 hover:bg-teal-500 text-white text-xs font-mono-num font-semibold"
+                  >
+                    {mcpLoading ? "Calling /api/mcp…" : "Test Live MCP tools/list & PDA Call"}
+                  </button>
+                </div>
+                {mcpProbe && (
+                  <pre className="p-2.5 rounded bg-black/50 border border-[#1d2d28] text-[11px] font-mono-num text-emerald-300 overflow-x-auto">
+                    {mcpProbe}
+                  </pre>
+                )}
+              </div>
+
               <div className="space-y-1 text-xs font-mono-num text-slate-300">
-                <div>• squadguard_audit_treasury — 6-policy Solana multisig audit + Squads v4 draft</div>
+                <div>• HTTP /api/mcp: audit_solana_treasury · verify_claim_grounding · derive_squads_v4_pda</div>
+                <div>• Stdio MCP: squadguard_audit_treasury — 6-policy Solana multisig audit + Squads v4 draft</div>
                 <div>• squadguard_price_check_swap — Jupiter Swap v1 vs CoinGecko market guard</div>
                 <div>• squadguard_scout_new_pools — Megafilter new-pool launch risk classifier</div>
                 <div>• squadguard_ask_grounded — Zero-hallucination receipt-verified vault Q&amp;A</div>

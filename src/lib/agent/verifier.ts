@@ -69,14 +69,19 @@ export function verifyGroundedClaims(
   const matches = scrubbed.match(regex) ?? [];
   const claims: VerifiedClaim[] = [];
 
-  const matchesFact = (val: number, fact: GroundedFact): boolean => {
-    const absVal = Math.abs(val);
+  const unitsCompatible = (hint: string, factUnit: string): boolean => {
+    if (hint === "usd") return factUnit === "usd" || factUnit === "price";
+    if (hint === "pct") return factUnit === "pct";
+    if (hint === "bps") return factUnit === "bps";
+    return true;
+  };
+
+  const matchesFact = (val: number, unitHint: string, fact: GroundedFact): boolean => {
+    if (!unitsCompatible(unitHint, fact.unit)) return false;
     const absFact = Math.abs(fact.value);
-    // Allow tight formatting rounding tolerance (1.5% for compact K/M/B shorthands, or 0.15 absolute for rounded decimals)
     const relTol = absFact > 1000 ? 0.015 : 0.01;
     const absTol = fact.unit === "price" && absFact < 1 ? 0.001 : 0.15;
-    return Math.abs(val - fact.value) <= Math.max(absTol, absFact * relTol) ||
-      Math.abs(absVal - absFact) <= Math.max(absTol, absFact * relTol);
+    return Math.abs(val - fact.value) <= Math.max(absTol, absFact * relTol);
   };
 
   for (const rawToken of matches) {
@@ -84,7 +89,7 @@ export function verifyGroundedClaims(
     if (!parsed) continue;
 
     // 1. Check direct raw receipt facts first
-    const exact = facts.find((f) => matchesFact(parsed.value, f));
+    const exact = facts.find((f) => matchesFact(parsed.value, parsed.unitHint, f));
     if (exact) {
       claims.push({
         rawToken,
@@ -99,7 +104,7 @@ export function verifyGroundedClaims(
     }
 
     // 2. Check deterministic policy-derived facts (computed strictly from receipt facts)
-    const derived = derivedFacts.find((f) => matchesFact(parsed.value, f));
+    const derived = derivedFacts.find((f) => matchesFact(parsed.value, parsed.unitHint, f));
     if (derived) {
       claims.push({
         rawToken,
