@@ -8,6 +8,7 @@ import {
   deriveSquadsV4VaultPda,
 } from "@/lib/solana/squads";
 import { DEFAULT_TREASURY_POLICY } from "@/lib/agent/policy";
+import { inspectSquadsAccountOnMainnet } from "@/lib/solana/squads-onchain";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,18 @@ const MCP_TOOLS = [
         transactionIndex: { type: "number", default: 1 },
       },
       required: ["multisigAddress"],
+    },
+  },
+  {
+    name: "inspect_squads_v4_multisig",
+    description:
+      "Reads live Solana Mainnet RPC getAccountInfo on a Squads v4 Multisig or Vault address, decoding Anchor threshold/members/transactionIndex and deriving the exact next Proposal PDA.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        address: { type: "string", description: "Solana address or Squads v4 Multisig PDA" },
+      },
+      required: ["address"],
     },
   },
 ];
@@ -130,6 +143,25 @@ export async function POST(req: NextRequest) {
     if (rpc.method === "tools/call") {
       const name = String(rpc.params?.name || "");
       const args = (rpc.params?.arguments || {}) as Record<string, unknown>;
+
+      if (name === "inspect_squads_v4_multisig") {
+        const address = String(args.address ?? "").trim();
+        if (!isValidPubkey(address)) {
+          return NextResponse.json(
+            { jsonrpc: "2.0", id, error: { code: -32602, message: "Invalid Solana base58 address" } },
+            { status: 400, headers: CORS_HEADERS }
+          );
+        }
+        const inspection = await inspectSquadsAccountOnMainnet(address);
+        return NextResponse.json(
+          {
+            jsonrpc: "2.0",
+            id,
+            result: { content: [{ type: "text", text: JSON.stringify(inspection, null, 2) }], structuredContent: inspection },
+          },
+          { headers: CORS_HEADERS }
+        );
+      }
 
       if (name === "derive_squads_v4_pda") {
         const multisig = String(args.multisigAddress ?? "").trim();

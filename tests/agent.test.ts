@@ -234,3 +234,37 @@ describe("Zero-Hallucination Verifier sign and unit enforcement", () => {
     expect(rep.passedStrictZeroHallucination).toBe(false);
   });
 });
+
+import { decodeSquadsV4MultisigBuffer } from "../src/lib/solana/squads-onchain";
+
+describe("Solana Mainnet Squads v4 Multisig Binary Decoder", () => {
+  it("decodes threshold, timeLock, transactionIndex, and members from Anchor binary buffer", () => {
+    const createKey = new PublicKey("2AQdpHJ2JpcEgPiATUXjQxA8QmafFegfQwSLWSprPicm").toBuffer();
+    const configAuth = new PublicKey("11111111111111111111111111111111").toBuffer();
+    const member1 = new PublicKey("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM").toBuffer();
+    const member2 = new PublicKey("vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg").toBuffer();
+
+    const buf = Buffer.alloc(8 + 32 + 32 + 2 + 4 + 8 + 8 + 1 + 1 + 4 + 2 * 33);
+    createKey.copy(buf, 8);
+    configAuth.copy(buf, 40);
+    buf.writeUInt16LE(2, 72); // threshold = 2
+    buf.writeUInt32LE(300, 74); // timeLock = 300s
+    buf.writeBigUInt64LE(14n, 78); // transactionIndex = 14
+    buf.writeBigUInt64LE(12n, 86); // staleTransactionIndex = 12
+    buf.writeUInt8(0, 94); // rent_collector = None
+    buf.writeUInt8(254, 95); // bump
+    buf.writeUInt32LE(2, 96); // 2 members
+    member1.copy(buf, 100);
+    buf.writeUInt8(7, 132);
+    member2.copy(buf, 133);
+    buf.writeUInt8(7, 165);
+
+    const decoded = decodeSquadsV4MultisigBuffer(buf);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.threshold).toBe(2);
+    expect(decoded!.timeLockSeconds).toBe(300);
+    expect(decoded!.transactionIndex).toBe("14");
+    expect(decoded!.memberCount).toBe(2);
+    expect(decoded!.membersSample[0].key).toBe("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM");
+  });
+});
