@@ -235,7 +235,7 @@ describe("Zero-Hallucination Verifier sign and unit enforcement", () => {
   });
 });
 
-import { decodeSquadsV4MultisigBuffer } from "../src/lib/solana/squads-onchain";
+import { decodeSquadsV4MultisigBuffer, SQUADS_V4_MULTISIG_DISCRIMINATOR } from "../src/lib/solana/squads-onchain";
 
 describe("Solana Mainnet Squads v4 Multisig Binary Decoder", () => {
   it("decodes threshold, timeLock, transactionIndex, and members from Anchor binary buffer", () => {
@@ -245,6 +245,7 @@ describe("Solana Mainnet Squads v4 Multisig Binary Decoder", () => {
     const member2 = new PublicKey("vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg").toBuffer();
 
     const buf = Buffer.alloc(8 + 32 + 32 + 2 + 4 + 8 + 8 + 1 + 1 + 4 + 2 * 33);
+    SQUADS_V4_MULTISIG_DISCRIMINATOR.copy(buf, 0);
     createKey.copy(buf, 8);
     configAuth.copy(buf, 40);
     buf.writeUInt16LE(2, 72); // threshold = 2
@@ -266,5 +267,9 @@ describe("Solana Mainnet Squads v4 Multisig Binary Decoder", () => {
     expect(decoded!.transactionIndex).toBe("14");
     expect(decoded!.memberCount).toBe(2);
     expect(decoded!.membersSample[0].key).toBe("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM");
+    // Must reject non-Multisig Squads accounts with wrong 8-byte Anchor discriminator
+    const wrongDisc = Buffer.from(buf);
+    wrongDisc[0] ^= 0xff;
+    expect(decodeSquadsV4MultisigBuffer(wrongDisc)).toBeNull();
   });
 });

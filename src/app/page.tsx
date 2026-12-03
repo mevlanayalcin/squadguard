@@ -85,6 +85,7 @@ export default function SquadGuardMissionControl() {
     decodedMultisig: { threshold: number; memberCount: number; transactionIndex: string } | null;
   } | null>(null);
   const [inspectLoading, setInspectLoading] = useState(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
   const [mcpLoading, setMcpLoading] = useState(false);
   const [hallucinationTest, setHallucinationTest] = useState<{
     roguePromptText: string;
@@ -216,12 +217,17 @@ export default function SquadGuardMissionControl() {
 
   const runOnchainSquadsInspect = async (addr: string) => {
     setInspectLoading(true);
+    setInspectError(null);
     try {
       const res = await fetch(`/api/squads/inspect?address=${encodeURIComponent(addr)}`);
-      if (res.ok) {
-        const j = await res.json();
+      const j = await res.json();
+      if (!res.ok) {
+        setInspectError(j.error || "Mainnet RPC inspection failed");
+      } else {
         setOnchainInspect(j.inspection);
       }
+    } catch {
+      setInspectError("Network error querying Solana Mainnet RPC.");
     } finally {
       setInspectLoading(false);
     }
@@ -533,7 +539,7 @@ export default function SquadGuardMissionControl() {
               {report && (
                 <>
                                     {/* 24/7 Autonomous Daemon Telemetry Timeline + Mainnet Squads Account Decoder */}
-                  {runHistory.length >= 2 && (
+                  {true && (
                     <div className="sg-card p-4 border border-emerald-500/25 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -550,10 +556,19 @@ export default function SquadGuardMissionControl() {
                             disabled={inspectLoading}
                             className="px-2.5 py-1 rounded bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 text-[11px] font-mono-num font-semibold"
                           >
-                            {inspectLoading ? "Reading Mainnet…" : "Inspect Account on Solana Mainnet"}
+                            {inspectLoading ? "Reading Mainnet…" : "Inspect Vault on Mainnet"}
+                          </button>
+                          <button
+                            onClick={() => runOnchainSquadsInspect("HyQ21r2936wht7Tu3XXergJwM7bELnxJg3Yj4A6BUmFo")}
+                            disabled={inspectLoading}
+                            className="px-2.5 py-1 rounded bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-mono-num font-semibold"
+                          >
+                            Decode Live 3/6 Squads v4 Multisig
                           </button>
                           <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[11px] font-mono-num font-semibold">
-                            100% GROUNDED STREAK
+                            {runHistory.length > 0
+                              ? `${runHistory.filter((r) => (r.groundedScorePct ?? 100) >= 99.9).length}/${runHistory.length} 100% GROUNDED`
+                              : "DAEMON ACTIVE"}
                           </span>
                         </div>
                       </div>
@@ -598,6 +613,11 @@ export default function SquadGuardMissionControl() {
                         </div>
                       </div>
 
+                      {inspectError && (
+                        <div className="rounded bg-red-500/10 border border-red-500/30 px-3 py-2 text-[11px] font-mono-num text-red-300">
+                          {inspectError}
+                        </div>
+                      )}
                       {onchainInspect && (
                         <div className="rounded bg-[#080d0c] border border-teal-500/30 p-3 text-[11px] font-mono-num space-y-1 text-slate-300">
                           <div className="text-teal-300 font-semibold">
@@ -1238,7 +1258,7 @@ pnpm mcp
               </div>
 
               <div className="space-y-1 text-xs font-mono-num text-slate-300">
-                <div>• HTTP /api/mcp: audit_solana_treasury · verify_claim_grounding · derive_squads_v4_pda</div>
+                <div>• HTTP /api/mcp: audit_solana_treasury · verify_claim_grounding · derive_squads_v4_pda · inspect_squads_v4_multisig</div>
                 <div>• Stdio MCP: squadguard_audit_treasury — 6-policy Solana multisig audit + Squads v4 draft</div>
                 <div>• squadguard_price_check_swap — Jupiter Swap v1 vs CoinGecko market guard</div>
                 <div>• squadguard_scout_new_pools — Megafilter new-pool launch risk classifier</div>

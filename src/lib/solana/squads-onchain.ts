@@ -44,8 +44,11 @@ export interface SquadsOnchainInspection {
  * [+1]      bump (u8)
  * [+4]      members Vec len (u32 LE), each Member = Pubkey(32) + permissions(u8) = 33 bytes
  */
+export const SQUADS_V4_MULTISIG_DISCRIMINATOR = Buffer.from("e07479ba44a14fec", "hex");
+
 export function decodeSquadsV4MultisigBuffer(data: Buffer): SquadsOnchainInspection["decodedMultisig"] {
   if (data.length < 100) return null;
+  if (!data.subarray(0, 8).equals(SQUADS_V4_MULTISIG_DISCRIMINATOR)) return null;
   try {
     const createKey = new PublicKey(data.subarray(8, 40)).toBase58();
     const configAuthority = new PublicKey(data.subarray(40, 72)).toBase58();
@@ -68,7 +71,9 @@ export function decodeSquadsV4MultisigBuffer(data: Buffer): SquadsOnchainInspect
     if (offset + 4 > data.length) return null;
     const memberCount = data.readUInt32LE(offset);
     offset += 4;
-    if (memberCount > 128) return null;
+    if (memberCount < 1 || memberCount > 128) return null;
+    if (threshold < 1 || threshold > memberCount) return null;
+    if (offset + memberCount * 33 > data.length) return null;
 
     const membersSample: Array<{ key: string; permissionsMask: number }> = [];
     for (let i = 0; i < Math.min(memberCount, 12); i++) {

@@ -33,31 +33,6 @@ Monitors newly created Solana DEX pools (`< 72h`) via CoinGecko's `/onchain/pool
 
 ---
 
-## How CoinGecko API Is Used
-
-All CoinGecko calls execute server-side via `src/lib/coingecko/client.ts` (`ReceiptLedger`), which hashes every raw JSON payload (`SHA-256`) and indexes exact numeric JSON pointers for downstream claim verification.
-
-| Agent Capability | CoinGecko Endpoint / Stream | Role in SquadGuard |
-| :--- | :--- | :--- |
-| Vault NAV & Holdings | `GET /onchain/wallets/{address}/balances?networks=solana` | Live Solana portfolio NAV, token prices, and balances |
-| Exit Liquidity Coverage | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Batch Solana DEX pool depth (`total_reserve_in_usd`) to detect exit traps |
-| SPL Security & Concentration | `GET /onchain/networks/solana/tokens/{mint}/info` & `/top_holders` | GT Score, mint/freeze authorities, and non-LP top-10 holder concentration |
-| Tokenized Equities / RWAs | `GET /rwas/issuers/xstocks-ecosystem` & `/coins/markets?category=xstocks-ecosystem` | Identifies regulated Solana xStocks (exempting issuer authority) and monitors DEX vs. composite basis |
-| Catalyst Correlation | `GET /news` & `GET /insights` | Matches breaking CoinGecko News & AI Insights directly to the vault's held `coingecko_coin_id`s |
-| New-Pool Risk Scout | `GET /onchain/pools/megafilter?networks=solana&sort=pool_created_at_desc` | Autonomous screening of newly launched Solana pools |
-| Real-Time Shock Sentinel | `WSS wss://stream.coingecko.com/v1` (`OnchainPoolStats G5`, `OnchainTrade G2`) | Live sub-second whale outflow and 5-minute sell-pressure alerts for the vault's top pools |
-| Quota Telemetry | `GET /key` | Live Analyst API credit & RPM monitoring |
-
----
-
-## How Solana Is Used
-
-1. **Squads Protocol v4 Vault PDA Derivation & Proposal Drafting (`src/lib/solana/squads.ts`):** Derives deterministic off-curve Squads v4 Vault PDAs against the official mainnet program ID (`SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf`), binds every drafted rebalance proposal to a SHA-256 Evidence Root covering all CoinGecko/Jupiter tool receipts, and exports ready-to-execute Squads v4 JSON bundles and CLI commands.
-2. **Jupiter Swap v1 Price-Check Guard (`src/lib/solana/jupiter.ts`):** Before proposing any rebalance swap (`Asset → USDC`), compares Jupiter's live Swap v1 quote (`lite-api.jup.ag/swap/v1/quote`) against CoinGecko's market price in bps and enforces `SAFE_TO_PROPOSE` / `ELEVATED_SLIPPAGE` / `BLOCKED_BAD_QUOTE`.
-3. **Solana Wallet Standard & Onchain Governance Memo Attestation (`src/app/api/agent/proposal-tx/route.ts`):** Connects Phantom, Solflare, or Backpack so multisig signers can sign a real Solana Memo transaction (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr`) recording the proposal ID, grounding score, and SHA-256 evidence root onchain.
-
----
-
 ## Running Locally, Headless Daemon & MCP Server
 
 ```bash
