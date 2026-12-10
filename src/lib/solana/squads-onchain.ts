@@ -101,9 +101,31 @@ export function decodeSquadsV4MultisigBuffer(data: Buffer): SquadsOnchainInspect
 
 export async function inspectSquadsAccountOnMainnet(address: string): Promise<SquadsOnchainInspection> {
   const pubkey = new PublicKey(address.trim());
-  const rpcUrl = process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
-  const conn = new Connection(rpcUrl, "confirmed");
-  const info = await conn.getAccountInfo(pubkey, "confirmed");
+  const rpcPool = Array.from(
+    new Set(
+      [
+        process.env.SOLANA_RPC_URL?.trim(),
+        "https://solana-rpc.publicnode.com",
+        "https://api.mainnet-beta.solana.com",
+      ].filter((x): x is string => Boolean(x))
+    )
+  );
+  let info: Awaited<ReturnType<Connection["getAccountInfo"]>> = null;
+  let lastErr: unknown = null;
+  for (const rpcUrl of rpcPool) {
+    try {
+      const conn = new Connection(rpcUrl, {
+        commitment: "confirmed",
+        disableRetryOnRateLimit: true,
+      });
+      info = await conn.getAccountInfo(pubkey, "confirmed");
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastErr) throw lastErr;
 
   const ownerProgram = info ? info.owner.toBase58() : null;
   const isSquadsV4 = ownerProgram === SQUADS_V4_PROGRAM_ID.toBase58();
