@@ -29,7 +29,7 @@ const MCP_TOOLS = [
   {
     name: "verify_claim_grounding",
     description:
-      "Cryptographically verifies every numeric token (sign & unit aware) in a candidate AI draft against ground-truth CoinGecko facts to block hallucinations.",
+      "Verifies every numeric token (sign & unit aware) in a candidate AI draft against receipt-hashed CoinGecko or caller-supplied ground-truth figures to catch numeric drift.",
     inputSchema: {
       type: "object",
       properties: {
@@ -73,6 +73,25 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "Content-Type,Authorization",
 };
 
+const rateHits = new Map<string, number[]>();
+function allowRate(req: NextRequest, limitPerMin = 20): boolean {
+  const ip =
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ||
+    "local";
+  const now = Date.now();
+  if (rateHits.size > 500) {
+    for (const [k, v] of rateHits) {
+      if (!v.some((ts) => now - ts < 60_000)) rateHits.delete(k);
+    }
+  }
+  const recent = (rateHits.get(ip) ?? []).filter((ts) => now - ts < 60_000);
+  if (recent.length >= limitPerMin) return false;
+  recent.push(now);
+  rateHits.set(ip, recent);
+  return true;
+}
+
 function isValidPubkey(s: string): boolean {
   try {
     new PublicKey(s);
@@ -115,7 +134,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const id = rpc?.id ?? 1;
+  // JSON-RPC 2.0 notifications (e.g. notifications/initialized) carry no id and expect HTTP 202 with empty body
+  if (rpc.id === undefined || (typeof rpc.method === "string" && rpc.method.startsWith("notifications/"))) {
+    return new NextResponse(null, { status: 202, headers: CORS_HEADERS });
+  }
+
+  const id = rpc.id;
 
   try {
     if (rpc.method === "initialize") {
@@ -214,20 +238,31 @@ export async function POST(req: NextRequest) {
         }
         const report = verifyGroundedClaims(
           draftText,
-          [{ receiptId: "CG-R1", pointer: "$.total_value_usd", label: "Treasury NAV", value: nav, unit: "usd" }],
+          [{ receiptId: "CALLER-NAV", pointer: "$.total_value_usd", label: "Caller-Supplied Treasury NAV", value: nav, unit: "usd" }],
           []
         );
+        const enriched = {
+          ...report,
+          verificationScope: "NUMERIC_CONSISTENCY_AGAINST_CALLER_SUPPLIED_NAV",
+          note: "Checks numeric consistency against the caller-supplied treasuryNavUsd. For live CoinGecko-sourced grounding, call audit_solana_treasury.",
+        };
         return NextResponse.json(
           {
             jsonrpc: "2.0",
             id,
-            result: { content: [{ type: "text", text: JSON.stringify(report, null, 2) }], structuredContent: report },
+            result: { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }], structuredContent: enriched },
           },
           { headers: CORS_HEADERS }
         );
       }
 
       if (name === "audit_solana_treasury") {
+        if (!allowRate(req, 15)) {
+          return NextResponse.json(
+            { jsonrpc: "2.0", id, error: { code: -32000, message: "Rate limit exceeded (15 audits/min per IP)" } },
+            { status: 429, headers: CORS_HEADERS }
+          );
+        }
         const vaultAddress = String(args.vaultAddress ?? "").trim();
         if (!isValidPubkey(vaultAddress)) {
           return NextResponse.json(

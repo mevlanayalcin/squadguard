@@ -65,8 +65,8 @@ export function runAdversarialRiskCommittee(params: {
 
   // Seat 3: Deterministic Zero-Hallucination Verifier ratifies or vetoes
   const verifierText = combinedPassed
-    ? `Deterministic Verifier [${primaryReceiptId}]: Both Analyst and Red-Team statements passed cryptographic receipt verification with 0 invented figures. Squads v4 evidence root locked.`
-    : `Deterministic Verifier [${primaryReceiptId}]: VETOED — ungrounded numeric claims detected outside SHA-256 CoinGecko receipts; execution blocked.`;
+    ? `Deterministic Verifier [${primaryReceiptId}]: Both Analyst and Red-Team statements passed SHA-256 receipt-hashed numeric consistency checks (no unmatched numeric tokens against identified evidence). Squads v4 evidence root locked.`
+    : `Deterministic Verifier [${primaryReceiptId}]: VETOED — unmatched numeric tokens detected outside SHA-256 CoinGecko receipts; execution blocked.`;
 
   const verifierGrounding = verifyGroundedClaims(verifierText, facts, derivedFacts);
 

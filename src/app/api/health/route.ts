@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { fetchKeyCredits } from "@/lib/coingecko/queries";
-import { loadRunHistory } from "@/lib/agent/engine";
+import { loadLifetimeRunCount, loadRunHistory } from "@/lib/agent/engine";
 
 export const dynamic = "force-dynamic";
 
@@ -29,18 +28,43 @@ async function fetchLiveSolanaSlot(): Promise<number | null> {
   return null;
 }
 
+async function pingCoinGecko(): Promise<boolean> {
+  const key = process.env.COINGECKO_API_KEY?.trim();
+  if (!key) return false;
+  try {
+    const res = await fetch("https://pro-api.coingecko.com/api/v3/ping", {
+      headers: { "x-cg-pro-api-key": key },
+      signal: AbortSignal.timeout(4_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
-  const [cgRes, slotRes] = await Promise.allSettled([
-    fetchKeyCredits(),
+  const [cgOkRes, slotRes] = await Promise.allSettled([
+    pingCoinGecko(),
     fetchLiveSolanaSlot(),
   ]);
 
-  const runs = loadRunHistory(5000);
-  return NextResponse.json({
-    ok: true,
-    coingeckoUsage: cgRes.status === "fulfilled" ? cgRes.value : null,
-    solanaSlot: slotRes.status === "fulfilled" ? slotRes.value : null,
-    loggedAutonomousRuns: runs.length,
-    latestRun: runs[0] ?? null,
-  });
+  const coingeckoConnected = cgOkRes.status === "fulfilled" && cgOkRes.value;
+  const solanaSlot = slotRes.status === "fulfilled" ? slotRes.value : null;
+  const ok = coingeckoConnected && solanaSlot !== null;
+  const runs = loadRunHistory(500);
+  const totalRuns = loadLifetimeRunCount();
+
+  return NextResponse.json(
+    {
+      ok,
+      coingeckoConnected,
+      // Global API credit counters and vault NAVs intentionally redacted from public liveness endpoint
+      coingeckoUsage: null,
+      solanaSlot,
+      loggedAutonomousRuns: totalRuns,
+      retainedRuns: runs.length,
+      latestRunTimestamp: runs[0]?.timestamp ?? null,
+    },
+    { status: ok ? 200 : 503 }
+  );
 }

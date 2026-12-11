@@ -62,6 +62,7 @@ export interface AutonomousRunReport {
 }
 
 const RUNS_FILE = path.join(process.cwd(), "data", "agent-runs.json");
+const COUNTER_FILE = path.join(process.cwd(), "data", "run-counter.json");
 
 export function loadRunHistory(limit = 100): Array<{
   runId: string;
@@ -84,10 +85,32 @@ export function loadRunHistory(limit = 100): Array<{
   }
 }
 
+export function loadLifetimeRunCount(): number {
+  const retained = loadRunHistory(5000).length;
+  try {
+    if (!fs.existsSync(COUNTER_FILE)) return retained;
+    const data = JSON.parse(fs.readFileSync(COUNTER_FILE, "utf8")) as { totalRuns?: number };
+    return Math.max(retained, Number(data?.totalRuns ?? 0) || 0);
+  } catch {
+    return retained;
+  }
+}
+
+function atomicWriteJson(filePath: string, payload: unknown) {
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), "utf8");
+  fs.renameSync(tmp, filePath);
+}
+
 function appendRunSummary(report: AutonomousRunReport) {
   try {
     fs.mkdirSync(path.dirname(RUNS_FILE), { recursive: true });
-    const existing = loadRunHistory(500);
+    let existing: ReturnType<typeof loadRunHistory> = [];
+    if (fs.existsSync(RUNS_FILE)) {
+      const raw = fs.readFileSync(RUNS_FILE, "utf8");
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) existing = parsed;
+    }
     existing.unshift({
       runId: report.runId,
       trigger: report.trigger,
@@ -100,9 +123,11 @@ function appendRunSummary(report: AutonomousRunReport) {
       groundedScorePct: report.verification.groundedScorePct,
       proposalAction: report.proposal.actionType,
     });
-    fs.writeFileSync(RUNS_FILE, JSON.stringify(existing.slice(0, 500), null, 2));
+    const nextTotal = Math.max(loadLifetimeRunCount() + 1, existing.length);
+    atomicWriteJson(RUNS_FILE, existing.slice(0, 500));
+    atomicWriteJson(COUNTER_FILE, { totalRuns: nextTotal, updatedAtUtc: new Date().toISOString() });
   } catch {
-    // Non-fatal in read-only runtimes
+    // Non-fatal in read-only runtimes; never wipe history on transient parse error
   }
 }
 
